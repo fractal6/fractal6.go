@@ -21,7 +21,7 @@ fractal6.go/
 │   ├── auth/           Dgraph @auth rule templates
 │   └── gqlast.py       Schema parser + directive propagation
 ├── web/             HTTP layer (JWT, handlers, sessions, email, fileserver)
-├── internal/        Shared utilities, storage, i18n, orgimport (spreadsheet -> org)
+├── internal/        Shared utilities, storage, orgimport (spreadsheet -> org)
 └── main.go
 ```
 
