@@ -19,7 +19,7 @@ LANGS := en_fr_it_es
 .PHONY: build prod vendor \
 	test test-vet test-unit test-external \
 	test-integration-up test-integration test-integration-down test-integration-clean \
-	test-all
+	test-all docs
 default: build
 
 format:
@@ -271,11 +271,9 @@ fetch_client_source:
 # Utils
 #
 
-docs:
-	cd ../docs && \
-		make quickdoc && \
-		cd - && \
-		cp ../docs/_data/* assets/
+docs: # Regenerate the Quick help from ../docs and ship it (needs yq, jq)
+	$(MAKE) -C ../docs quickdoc
+	cp ../docs/_data/quickdoc.*.json assets/
 
 show_query:
 	rg "Gqlgen" graph/schema.resolvers.go -B 2 |grep func |sed "s/^func[^)]*)\W*\([^(]*\).*/\1/" | sort
