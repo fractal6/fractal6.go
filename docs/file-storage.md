@@ -1,6 +1,6 @@
 # File Storage
 
-S3-compatible object storage (Garage in production, MinIO in tests) for the three
+S3-compatible object storage (Garage, in production and in tests) for the three
 asset kinds Fractale persists outside Dgraph: comment attachments, user avatars and
 org (root Node) avatars. A REST proxy re-authorises on every read and redirects to a
 short-lived presigned URL; avatars are the exception, streamed by Go (see below).

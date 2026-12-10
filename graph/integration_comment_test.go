@@ -200,7 +200,7 @@ func TestRemoveComment_DeletesAttachedFiles(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = db.GetDB().DeleteFile(fileUID) })
 
-	// Sanity: object visible to MinIO before we remove the comment.
+	// Sanity: object visible to Garage before we remove the comment.
 	ctx, cancel = context.WithTimeout(context.Background(), 5*time.Second)
 	exists, err := testStorageCli.Exists(ctx, storageKey)
 	cancel()
@@ -220,7 +220,7 @@ func TestRemoveComment_DeletesAttachedFiles(t *testing.T) {
 		t.Fatalf("RemoveComment failed: %v", err)
 	}
 
-	// Object must be gone from MinIO. RemoveComment fires the S3 delete in a
+	// Object must be gone from Garage. RemoveComment fires the S3 delete in a
 	// goroutine, so poll briefly. The comment node + File node are dropped
 	// synchronously by the deleteComment template, so deleteTestComment in
 	// defer is idempotent (the existing helper tolerates missing nodes).

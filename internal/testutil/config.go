@@ -54,11 +54,12 @@ const (
 	PrivateColumnName = "col-private"
 	SecretColumnName  = "col-secret"
 
-	// MinIO/S3 backend for /file/* tests (see docker-compose.test.yml).
-	MinioAddr      = "localhost:9100"
-	MinioAccessKey = "minioadmin"
-	MinioSecretKey = "minioadmin"
-	TestBucket     = "fractale-test"
+	// Garage S3 backend for /file/* tests; must match garage-test in docker-compose.test.yml.
+	S3Addr      = "localhost:9100"
+	S3Region    = "garage"
+	S3AccessKey = "GK7e577e577e577e577e577e577e577e57"
+	S3SecretKey = "7e577e577e577e577e577e577e577e577e577e577e577e577e577e577e577e57"
+	TestBucket  = "fractale-test"
 
 	// Unique seed-comment markers used by file-attachment tests; the integration
 	// suite resolves these to uids at runtime via Post.message lookup.

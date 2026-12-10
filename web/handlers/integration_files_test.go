@@ -21,8 +21,8 @@
  */
 
 // End-to-end coverage for /file/upload, GET /file/<id>, DELETE /file/<id>, and
-// the comment-delete cleanup hook. Storage is the MinIO container from
-// docker-compose.test.yml; the bucket is bootstrapped by cmd/testsetup.
+// the comment-delete cleanup hook. Storage is the Garage container from
+// docker-compose.test.yml; the bucket is checked by cmd/testsetup.
 //
 // Comments are resolved by Post.message marker (see seed.nq) so tests don't
 // depend on uids that change every DropAll.
@@ -201,7 +201,7 @@ func decodeUpload(t *testing.T, rr *httptest.ResponseRecorder) uploadResp {
 }
 
 // storageKeyOf reads File.storageKey straight from Dgraph. Tests use this to
-// verify object-level state (rollback, cleanup) on MinIO.
+// verify object-level state (rollback, cleanup) on Garage.
 func storageKeyOf(t *testing.T, fileID string) string {
 	t.Helper()
 	v, err := db.GetDB().GetByUid(fileID, "File.storageKey")
@@ -215,7 +215,7 @@ func storageKeyOf(t *testing.T, fileID string) string {
 	return s
 }
 
-// objectExists asks MinIO directly. Used to assert post-conditions.
+// objectExists asks Garage directly. Used to assert post-conditions.
 func objectExists(t *testing.T, key string) bool {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -272,7 +272,7 @@ func TestFileUpload_AsAuthor_Succeeds(t *testing.T) {
 		t.Errorf("storageKey = %q, want prefix %s", key, wantPrefix)
 	}
 	if !objectExists(t, key) {
-		t.Errorf("expected object %q to exist in MinIO", key)
+		t.Errorf("expected object %q to exist in Garage", key)
 	}
 }
 
@@ -286,11 +286,11 @@ func TestStoragePing(t *testing.T) {
 	}
 
 	bad, err := storage.New(storage.Config{
-		Endpoint:  testutil.MinioAddr,
-		Region:    "us-east-1",
+		Endpoint:  testutil.S3Addr,
+		Region:    testutil.S3Region,
 		Bucket:    "no-such-bucket-xyz",
-		AccessKey: testutil.MinioAccessKey,
-		SecretKey: testutil.MinioSecretKey,
+		AccessKey: testutil.S3AccessKey,
+		SecretKey: testutil.S3SecretKey,
 	})
 	if err != nil {
 		t.Fatalf("storage.New: %v", err)
@@ -402,21 +402,21 @@ func TestFileGet_Public_Anonymous_302WithHeaders(t *testing.T) {
 	if loc == "" {
 		t.Fatal("missing Location header")
 	}
-	// The presigned URL must reference the configured MinIO endpoint and the
+	// The presigned URL must reference the configured S3 endpoint and the
 	// stored key (Dgraph uid is in the key prefix).
-	if !strings.Contains(loc, testutil.MinioAddr) {
-		t.Errorf("Location %q does not reference MinIO endpoint %q", loc, testutil.MinioAddr)
+	if !strings.Contains(loc, testutil.S3Addr) {
+		t.Errorf("Location %q does not reference S3 endpoint %q", loc, testutil.S3Addr)
 	}
 	if !strings.Contains(loc, "X-Amz-Signature=") {
 		t.Errorf("Location %q is not a presigned URL", loc)
 	}
 }
 
-// TestFileGet_BytesRoundTrip follows the 302 to MinIO and verifies the bytes,
+// TestFileGet_BytesRoundTrip follows the 302 to Garage and verifies the bytes,
 // MIME type, and Content-Disposition all survive the presign hand-off. The
 // other GET tests stop at the redirect, which doesn't catch presign-signature
 // errors, response-content-disposition rejection, or bucket-policy issues —
-// real concerns when swapping MinIO for Garage.
+// real concerns when swapping the S3 backend.
 func TestFileGet_BytesRoundTrip(t *testing.T) {
 	jwt := loginAs(testutil.TestUser, testutil.TestPassword)
 	tid := resolveTensionByTitle(t, "Test tension")
@@ -442,7 +442,7 @@ func TestFileGet_BytesRoundTrip(t *testing.T) {
 	defer httpResp.Body.Close()
 	if httpResp.StatusCode != http.StatusOK {
 		preview, _ := io.ReadAll(httpResp.Body)
-		t.Fatalf("MinIO returned %d for presigned URL %q\nbody: %s",
+		t.Fatalf("Garage returned %d for presigned URL %q\nbody: %s",
 			httpResp.StatusCode, loc, string(preview))
 	}
 	got, err := io.ReadAll(httpResp.Body)
@@ -455,7 +455,7 @@ func TestFileGet_BytesRoundTrip(t *testing.T) {
 	if ct := httpResp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "image/png") {
 		t.Errorf("Content-Type = %q, want image/png", ct)
 	}
-	// The handler set response-content-disposition=inline; MinIO must echo it
+	// The handler set response-content-disposition=inline; Garage must echo it
 	// back as the Content-Disposition response header.
 	if dispo := httpResp.Header.Get("Content-Disposition"); !strings.HasPrefix(dispo, "inline") {
 		t.Errorf("Content-Disposition = %q, want inline (set by response-content-disposition param)", dispo)
@@ -539,12 +539,12 @@ func TestFileDelete_AsAuthor_204_AndObjectGone(t *testing.T) {
 	if g := getFile(t, resp.ID, jwt); g.Code != http.StatusNotFound {
 		t.Errorf("GET after DELETE: status %d, want 404", g.Code)
 	}
-	// Object gone from MinIO. The S3 GC is fired async by db.DeleteFile, so
+	// Object gone from Garage. The S3 GC is fired async by db.DeleteFile, so
 	// poll briefly rather than asserting synchronously.
 	deadline := time.Now().Add(5 * time.Second)
 	for objectExists(t, key) {
 		if time.Now().After(deadline) {
-			t.Errorf("expected object %q to be removed from MinIO", key)
+			t.Errorf("expected object %q to be removed from Garage", key)
 			break
 		}
 		time.Sleep(50 * time.Millisecond)

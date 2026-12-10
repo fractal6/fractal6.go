@@ -47,7 +47,7 @@ import (
 	middle6 "fractale/fractal6.go/web/middleware"
 )
 
-// testStorageCli is the MinIO-backed storage client used by /file/* tests.
+// testStorageCli is the Garage-backed storage client used by /file/* tests.
 // Set in TestMain and registered as the storage package global so the
 // cascade-delete async GC (deleteStorageKeysAsync) resolves to the same
 // backing.
@@ -79,27 +79,27 @@ func TestMain(m *testing.M) {
 	// 4. Override email URL to use mock server
 	email.SetTestConfig(mockEmailServer.URL, "test-secret")
 
-	// 5. Storage client (MinIO from docker-compose.test.yml). Bucket is
-	// bootstrapped by cmd/testsetup; here we just construct the client and
+	// 5. Storage client (Garage from docker-compose.test.yml). Bucket is
+	// checked by cmd/testsetup; here we just construct the client and
 	// register it as the package global so non-handler callers (e.g.
 	// graph.RemoveComment) reuse the same backing.
 	cli, err := storage.New(storage.Config{
-		Endpoint:  testutil.MinioAddr,
-		Region:    "us-east-1",
+		Endpoint:  testutil.S3Addr,
+		Region:    testutil.S3Region,
 		Bucket:    testutil.TestBucket,
-		AccessKey: testutil.MinioAccessKey,
-		SecretKey: testutil.MinioSecretKey,
+		AccessKey: testutil.S3AccessKey,
+		SecretKey: testutil.S3SecretKey,
 		UseSSL:    false,
 	})
 	if err != nil {
 		log.Fatalf("storage.New: %v", err)
 	}
-	// Sanity-check connectivity so a misconfigured MinIO surfaces with a clear
+	// Sanity-check connectivity so a misconfigured Garage surfaces with a clear
 	// message rather than dozens of test failures.
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	if err := cli.EnsureBucket(ctx); err != nil {
 		cancel()
-		log.Fatalf("MinIO not ready (%v) — run 'make test-integration-up' first", err)
+		log.Fatalf("Garage not ready (%v) — run 'make test-integration-up' first", err)
 	}
 	cancel()
 	testStorageCli = cli

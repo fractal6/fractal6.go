@@ -61,28 +61,30 @@ func Authorize(ok bool, err error) error {
 	return nil
 }
 
-// CheckNodesAuth checks that user satisfies strict condition (coordo roles on the given nodes).
-// Mandatory field in each NodeRef: nameid.
+// CheckNodesAuth checks that user has authority on the given nodes, following each
+// node's own governance mode (see HasCoordoAuth): a coordo role in a Coordinated
+// circle, any role (e.g. Peer) in an Agile one.
+// With passAll the user needs authority on every node, otherwise on at least one.
+// An empty list passes. Mandatory field in each NodeRef: nameid.
 func CheckNodesAuth(uctx *model.UserCtx, nodes []model.NodeRef, passAll bool) (bool, error) {
 	var ok bool
 	var err error
 
 	// Check @auth
-	// @optimize
-	mode := model.NodeModeCoordinated
+	// @optimize: one mode lookup per node.
 	for _, n := range nodes {
 		if n.Nameid == nil {
 			return false, LogErr("Access denied", fmt.Errorf("nameid in required in nodes fields."))
 		}
 
-		ok, err = HasCoordoAuth(uctx, *n.Nameid, &mode)
+		// nil mode: resolve the node's own mode rather than forcing Coordinated.
+		ok, err = HasCoordoAuth(uctx, *n.Nameid, nil)
 		if err != nil {
 			return false, err
 		}
 
-		if passAll && !ok {
-			break
-		} else if ok {
+		// Stop at the first denial when all are required, at the first grant otherwise.
+		if ok != passAll {
 			break
 		}
 	}

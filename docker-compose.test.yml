@@ -1,5 +1,5 @@
 # Docker Compose for integration tests.
-# Runs Dgraph zero + alpha. Host ports are offset (+100) to avoid conflicts with dev instance.
+# Runs Dgraph zero + alpha, Redis and Garage (S3). Host ports are offset (+100) to avoid conflicts with dev instance.
 # Inside the containers, Dgraph uses its default ports (no --port_offset).
 # Usage:
 #   docker compose -f docker-compose.test.yml up -d --wait
@@ -55,20 +55,32 @@ services:
       timeout: 3s
       retries: 5
 
-  # S3-compatible object store for /file/* integration tests. MinIO is API-compatible
-  # with Garage (the production backend), so internal/storage/s3.go behaves identically.
-  minio-test:
-    image: minio/minio:latest
-    command: server /data --console-address ":9101"
-    environment:
-      MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin
+  # S3 object store for /file/* integration tests: single-node Garage, the production
+  # backend. Independent from the docker-compose.dev.yml instance (own project, port,
+  # bucket and keys) and ephemeral (no volume). `--default-bucket` creates the bucket
+  # and access key from the GARAGE_DEFAULT_* env vars; they must match
+  # internal/testutil/config.go.
+  garage-test:
+    image: dxflrs/garage:v2.3.0
+    command: ["/garage", "server", "--single-node", "--default-bucket"]
     ports:
-      - "9100:9000"
-      - "9101:9101"
+      - "9100:3900"   # S3 API
+    configs:
+      - source: garage-config
+        target: /etc/garage.toml
+    environment:
+      # Format constraints: access key = "GK" + 32 hex chars; secret = 64 hex chars.
+      GARAGE_DEFAULT_ACCESS_KEY: "GK7e577e577e577e577e577e577e577e57"
+      GARAGE_DEFAULT_SECRET_KEY: "7e577e577e577e577e577e577e577e577e577e577e577e577e577e577e577e57"
+      GARAGE_DEFAULT_BUCKET: "fractale-test"
     healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
+      # Exec form: the image has no shell.
+      test: ["CMD", "/garage", "status"]
       interval: 5s
-      timeout: 3s
-      retries: 10
+      timeout: 5s
+      retries: 20
       start_period: 5s
+
+configs:
+  garage-config:
+    file: ./contrib/garage/garage.toml

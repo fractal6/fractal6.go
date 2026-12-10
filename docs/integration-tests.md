@@ -1,8 +1,9 @@
 # Integration Tests
 
 Integration tests exercise DQL queries, mutations and HTTP handlers against real
-Dgraph, Redis and MinIO instances in Docker (`docker-compose.test.yml`). Ports are
-offset by +100 from the dev instances; no volumes are mounted, so data is ephemeral.
+Dgraph, Redis and Garage (S3) instances in Docker (`docker-compose.test.yml`). Ports are
+offset by +100 from the dev instances (S3 on 9100); no volumes are mounted, so data is
+ephemeral. The Garage instance is separate from the `docker-compose.dev.yml` one.
 
 Needs Docker Compose v2 and an RSA key pair in the project root (`make certs`).
 

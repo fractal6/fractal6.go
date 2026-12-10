@@ -34,7 +34,7 @@ import (
 	"fractale/fractal6.go/internal/testutil"
 )
 
-// testStorageCli is the MinIO-backed client used by the file-attachment
+// testStorageCli is the Garage-backed client used by the file-attachment
 // portion of TestRemoveComment_DeletesAttachedFiles. Initialised in TestMain
 // and registered as the storage package global so the cascade-delete async
 // GC (deleteStorageKeysAsync) resolves to the same backing.
@@ -53,17 +53,17 @@ func TestMain(m *testing.M) {
 	// Storage client. Failure here is non-fatal: only the file-attachment GC
 	// test depends on it, and it skips when testStorageCli is nil.
 	cli, err := storage.New(storage.Config{
-		Endpoint:  testutil.MinioAddr,
-		Region:    "us-east-1",
+		Endpoint:  testutil.S3Addr,
+		Region:    testutil.S3Region,
 		Bucket:    testutil.TestBucket,
-		AccessKey: testutil.MinioAccessKey,
-		SecretKey: testutil.MinioSecretKey,
+		AccessKey: testutil.S3AccessKey,
+		SecretKey: testutil.S3SecretKey,
 		UseSSL:    false,
 	})
 	if err == nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		if bErr := cli.EnsureBucket(ctx); bErr != nil {
-			log.Printf("MinIO not ready (%v) — graph file-GC test will skip", bErr)
+			log.Printf("Garage not ready (%v) — graph file-GC test will skip", bErr)
 			cli = nil
 		}
 		cancel()

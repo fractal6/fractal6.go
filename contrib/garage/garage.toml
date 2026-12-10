@@ -1,5 +1,6 @@
-# Single-node Garage config for local development.
-# Mounted into garage-dev at /etc/garage.toml by docker-compose.dev.yml.
+# Single-node Garage config for local development and integration tests.
+# Mounted at /etc/garage.toml into garage-dev (docker-compose.dev.yml) and
+# garage-test (docker-compose.test.yml).
 # Production deployments render their own garage.toml via the Ansible role at
 # contrib/ansible/roles/garage/. Do not reuse these tokens outside dev.
 

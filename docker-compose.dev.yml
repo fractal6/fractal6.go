@@ -42,7 +42,8 @@ services:
       GARAGE_DEFAULT_SECRET_KEY: "deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
       GARAGE_DEFAULT_BUCKET: "fractale-storage"
     healthcheck:
-      test: ["CMD-SHELL", "/garage status > /dev/null 2>&1 || exit 1"]
+      # Exec form: the image has no shell.
+      test: ["CMD", "/garage", "status"]
       interval: 5s
       timeout: 5s
       retries: 20
