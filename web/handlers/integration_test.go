@@ -169,7 +169,8 @@ func buildTestRouter() chi.Router {
 		})
 	})
 
-	// Signed inbound-email webhook.
+	// Signed inbound-email webhooks.
+	r.Post("/notifications", Notifications)
 	r.Post("/mailing", Mailing)
 
 	// File attachments — same wiring as cmd/server.go.

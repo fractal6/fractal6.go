@@ -83,17 +83,30 @@ type InboundAttachment struct {
 	Data        string `json:"data"` // base64
 }
 
-// parseEmailReferences extracts the tension or contract uid an inbound reply
-// points at, from the References header set by our outbound mails
-// (`<tension/{uid}@domain>` / `<contract/{uid}@domain>`, see web/email/main.go).
-// Exactly one of (tid, contractid) is returned; both empty means no reference
-// matched.
+// parseReplyTarget extracts the tension or contract uid an inbound reply
+// points at. Our outbound mails carry it twice (see web/email/main.go): in the
+// Reply-To tag (`notifications+t{uid}@` / `+c{uid}@`), read back from rcpt_to,
+// and in References (`<tension/{uid}@domain>` / `<contract/{uid}@domain>`).
+// The tag wins: some MUAs (e.g. Samsung Email) drop References and only set
+// In-Reply-To to Postal's own Message-ID. References remains the fallback for
+// mails sent before the tag existed.
+// Exactly one of (tid, contractid) is returned; both empty means no match.
 //
-// The header is sender-controlled, so ids are validated as well-formed uids
+// Both sources are sender-controlled, so ids are validated as well-formed uids
 // here — they end up in DQL uid() roots downstream (getTensionHook,
 // getContractHook, addTensionComment, addContractComment).
-func parseEmailReferences(references string) (tid string, contractid string, err error) {
+func parseReplyTarget(rcptTo, references string) (tid string, contractid string, err error) {
+	local, _, _ := strings.Cut(rcptTo, "@")
+	_, tag, _ := strings.Cut(local, "+")
+	if rest, ok := strings.CutPrefix(tag, "t"); ok {
+		tid = rest
+	} else if rest, ok := strings.CutPrefix(tag, "c"); ok {
+		contractid = rest
+	}
 	for _, r := range strings.Split(references, " ") {
+		if tid != "" || contractid != "" {
+			break
+		}
 		l := strings.TrimPrefix(r, "<")
 		at := strings.Index(l, "@")
 		if at < 0 {
@@ -143,7 +156,7 @@ func Notifications(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	tid, contractid, err := parseEmailReferences(form.References)
+	tid, contractid, err := parseReplyTarget(form.To, form.References)
 	if err != nil {
 		http.Error(w, err.Error(), 400)
 		return

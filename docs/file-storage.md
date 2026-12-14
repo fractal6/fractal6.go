@@ -125,7 +125,9 @@ read, no delay. Past the budget the email degrades and renders a hint line from
 `processInboundAttachments` on the exact comment uid returned by the insert.
 `POST /mailing` reuses `graph.CreateTensionHook` with the attachment step as its
 `attach` callback, so inbound tensions leave the same trace as app ones; contract
-replies are gated by `graph.CanCommentContract`.
+replies are gated by `graph.CanCommentContract`. Replies are routed to their tension or
+contract by the `notifications+t{uid}@` / `+c{uid}@` Reply-To tag of outbound mails, with
+the References header as fallback (`parseReplyTarget`): some MUAs drop References.
 
 MUAs re-attach the quoted notification's inline images, so `dropKnownAttachments`
 fingerprints `(safe filename, size)` against the tension's existing files first —

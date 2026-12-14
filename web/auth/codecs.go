@@ -21,11 +21,13 @@
 package auth
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	re "regexp"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 func FormatError(err error, loc string) error {
@@ -68,12 +70,6 @@ var (
         "errors":[{
             "message":"Please enter a valid name.",
             "location": "nameid"
-        }]
-    }`)
-	ErrBadNameFormat = errors.New(`{
-        "errors":[{
-            "message":"Please enter a valid name.",
-            "location": "name"
         }]
     }`)
 	ErrNameTooLong = errors.New(`{
@@ -155,7 +151,6 @@ var (
 var (
 	stripReg       *re.Regexp
 	specialReg     *re.Regexp
-	specialSoftReg *re.Regexp
 	reservedURIReg *re.Regexp
 	numReg         *re.Regexp
 	letterReg      *re.Regexp
@@ -166,11 +161,9 @@ var (
 func init() {
 	reservedURI := `\(\)\?\|\&\=\+\/\[\[` + `\s`
 	special := `\@\#\<\>\{\}\%\"\'\!\\` + "`" + `\*\^\%\;\~¨:,$£§`
-	specialSoft := `\{\}\%\"\^\;¨\\` + "`"
 	// --
 	reservedURIReg = re.MustCompile(`[` + reservedURI + `]`) // nameid
 	specialReg = re.MustCompile(`[` + special + `]`)         // nameid
-	specialSoftReg = re.MustCompile(`[` + specialSoft + `]`) // name
 	// --
 	stripReg = re.MustCompile(`^\s|\s$`)
 	numReg = re.MustCompile(`[0-9]`)
@@ -184,23 +177,55 @@ func init() {
 // Format Validation
 //
 
+const (
+	// nameForbidden is the single source of the characters refused in a name.
+	// NOTE(safety): `"` and `\` must stay, names are spliced unescaped into DQL strings (setFieldById for Tension.title, rewriteLabelEvents, exists for the unique rule).
+	nameForbidden = "{}\"\\`,§"
+	nameMaxLen    = 100 // in characters
+)
+
+// nameError encodes msg with encoding/json: the forbidden characters it may quote need escaping.
+func nameError(msg string) error {
+	d, _ := json.Marshal(map[string]any{
+		"errors": []map[string]string{{"message": msg, "location": "name"}},
+	})
+	return errors.New(string(d))
+}
+
+// ValidateName is the validation of every name written by a user (user, node and artefact names).
 func ValidateName(n string) error {
 	// Size control
-	if len(n) > 100 {
-		return ErrNameTooLong
+	if n == "" {
+		return nameError("Name too short (1 character min).")
 	}
-	if len(n) < 2 {
-		return ErrNameTooShort
+	if utf8.RuneCountInString(n) > nameMaxLen {
+		// The frontend matches the "Name too long" prefix.
+		return nameError(fmt.Sprintf("Name too long (%d characters max).", nameMaxLen))
 	}
 
 	// Character control
-	if matchReg(n, stripReg) {
-		return ErrBadNameFormat
+	if strings.TrimSpace(n) != n {
+		return nameError("Name cannot start or end with a space.")
 	}
-	if matchReg(n, specialSoftReg) {
-		return ErrBadNameFormat
+	if strings.ContainsAny(n, nameForbidden) {
+		return nameError("Name cannot contain any of: " + strings.Join(strings.Split(nameForbidden, ""), " "))
 	}
 	return nil
+}
+
+// SanitizeName rewrites a name so it passes ValidateName, unless nothing is left of it (org import only).
+func SanitizeName(n string) string {
+	n = strings.Map(func(r rune) rune {
+		if strings.ContainsRune(nameForbidden, r) {
+			return '_'
+		}
+		return r
+	}, strings.TrimSpace(n))
+	if r := []rune(n); len(r) > nameMaxLen {
+		n = string(r[:nameMaxLen])
+	}
+	// The cut may end on a space.
+	return strings.TrimSpace(n)
 }
 
 func ValidateUsername(u string) error {

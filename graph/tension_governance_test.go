@@ -33,7 +33,7 @@ func TestResolveGovernanceSubject(t *testing.T) {
 		return &model.Node{ID: "0x3", Nameid: "org##designer", Type: role, IsArchived: archived}
 	}
 
-	badName := "X"
+	badName := "Design, Ops"
 	guest := model.RoleTypeGuest
 	rootFragment := &model.NodeFragment{Name: &name, Type: &circle}
 	rootGoverned := &model.Node{ID: "0x5", Nameid: "org", Type: circle}
@@ -52,7 +52,8 @@ func TestResolveGovernanceSubject(t *testing.T) {
 		{name: "new role", tension: governanceTestTension(fragment(), nil), operation: governancePublish, wantCreate: true, wantNameid: "org##designer"},
 		{name: "update role", tension: governanceTestTension(fragment(), governed(false)), operation: governancePublish, wantNameid: "org##designer"},
 		{name: "root update", tension: governanceTestTension(rootFragment, rootGoverned), operation: governanceUpdate, wantNameid: "org"},
-		{name: "invalid name", tension: governanceTestTension(&model.NodeFragment{Nameid: &nameid, Name: &badName, Type: &role, RoleType: &peer}, nil), operation: governancePublish, wantError: "too short"},
+		{name: "invalid name", tension: governanceTestTension(&model.NodeFragment{Nameid: &nameid, Name: &badName, Type: &role, RoleType: &peer}, nil), operation: governancePublish, wantError: "cannot contain"},
+		{name: "invalid name ignored out of publish", tension: governanceTestTension(&model.NodeFragment{Nameid: &nameid, Name: &badName, Type: &role, RoleType: &peer}, governed(false)), operation: governanceUpdate, wantNameid: "org##designer"},
 		{name: "membership role type rejected", tension: governanceTestTension(&model.NodeFragment{Nameid: &nameid, Name: &name, Type: &role, RoleType: &guest}, nil), operation: governancePublish, wantError: "Membership roles are protected"},
 		{name: "missing blob", tension: &model.Tension{Receiver: &model.Node{Nameid: "org"}}, operation: governancePublish, wantError: "requires a blob"},
 		{name: "empty blob slice", tension: &model.Tension{Receiver: &model.Node{Nameid: "org"}, Blobs: []*model.Blob{}}, operation: governancePublish, wantError: "requires a blob"},

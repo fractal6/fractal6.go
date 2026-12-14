@@ -322,15 +322,15 @@ func CheckUserCtxIat(uctx *model.UserCtx, nid string) (*model.UserCtx, error) {
 	// Update User context if node is newer
 	if IsOlder(uctx.Iat, updatedAt) {
 		u, e = db.GetDB().GetUctx("username", uctx.Username)
+		if e != nil {
+			return uctx, e
+		}
 		// @DEBUG: UserCtx is update from their fields for propagation
 		uctx.Username = u.Username
 		uctx.Password = u.Password
 		uctx.Rights = u.Rights
 		uctx.Roles = u.Roles
 		uctx.CheckedNameid = u.CheckedNameid
-		if e != nil {
-			return uctx, e
-		}
 		// return nil, fmt.Errorf("refresh token")
 	}
 	uctx.Hit++

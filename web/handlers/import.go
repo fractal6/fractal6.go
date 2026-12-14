@@ -21,6 +21,7 @@
 package handlers
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 
@@ -121,7 +122,12 @@ func ImportOrga(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Build the org
-	if err := orgimport.BuildOrgFromTree(uctx, form, tree, visibility); err != nil {
+	err = orgimport.BuildOrgFromTree(uctx, form, tree, visibility)
+	if errors.Is(err, orgimport.ErrInvalidName) {
+		http.Error(w, "invalid spreadsheet: "+err.Error(), 400)
+		return
+	}
+	if err != nil {
 		http.Error(w, "failed to create organisation: "+err.Error(), 500)
 		return
 	}

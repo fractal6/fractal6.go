@@ -12608,35 +12608,35 @@ enum Lang {
 
 # Dgraph.Authorization {"Header":"X-Frac6-Auth","Namespace":"https://fractale.co/jwt/claims","Algo":"RS256","VerificationKey":"-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqfBbJAanlwf2mYlBszBA\nxgHw3hTu6gZ9nmej+5fCCdyA85IXhw14+F14o+vLogPe/giFuPMpG9eCOPWKvL/T\nGyahW5Lm8TRB4Pf54fZq5+VKdf5/i9u2e8CelpFvT+zLRdBmNVy9H9MitOF9mSGK\nHviPH1nHzU6TGvuVf44s60LAKliiwagALF+T/3ReDFhoqdLb1J3w4JkxFO6Guw5p\n3aDT+RMjjz9W8XpT3+k8IHocWxcEsuWMKdhuNwOHX2l7yU+/yLOrK1nuAMH7KewC\nCT4gJOan1qFO8NKe37jeQgsuRbhtF5C+L6CKs3n+B2A3ZOYB4gzdJfMLXxW/wwr1\nRQIDAQAB\n-----END PUBLIC KEY-----"}
 
+directive @generate(query: GenerateQueryParams, mutation: GenerateMutationParams, subscription: Boolean) on OBJECT|INTERFACE
+
+directive @search(by: [DgraphIndex!]) on FIELD_DEFINITION
+
+directive @id on FIELD_DEFINITION
+
+directive @custom(http: CustomHTTP, dql: String) on FIELD_DEFINITION
+
+directive @lambdaOnMutate(add: Boolean, update: Boolean, delete: Boolean) on OBJECT|INTERFACE
+
+directive @lambda on FIELD_DEFINITION
+
+directive @hasInverse(field: String!) on FIELD_DEFINITION
+
+directive @secret(field: String!, pred: String) on OBJECT|INTERFACE
+
+directive @cacheControl(maxAge: Int!) on QUERY
+
+directive @remoteResponse(name: String) on FIELD_DEFINITION
+
+directive @cascade(fields: [String]) on FIELD
+
+directive @dgraph(type: String, pred: String) on OBJECT|INTERFACE|FIELD_DEFINITION
+
 directive @withSubscription on OBJECT|INTERFACE|FIELD_DEFINITION
 
 directive @auth(password: AuthRule, query: AuthRule, add: AuthRule, update: AuthRule, delete: AuthRule) on OBJECT|INTERFACE
 
-directive @hasInverse(field: String!) on FIELD_DEFINITION
-
-directive @dgraph(type: String, pred: String) on OBJECT|INTERFACE|FIELD_DEFINITION
-
-directive @secret(field: String!, pred: String) on OBJECT|INTERFACE
-
-directive @cascade(fields: [String]) on FIELD
-
-directive @custom(http: CustomHTTP, dql: String) on FIELD_DEFINITION
-
-directive @lambda on FIELD_DEFINITION
-
-directive @lambdaOnMutate(add: Boolean, update: Boolean, delete: Boolean) on OBJECT|INTERFACE
-
-directive @cacheControl(maxAge: Int!) on QUERY
-
-directive @generate(query: GenerateQueryParams, mutation: GenerateMutationParams, subscription: Boolean) on OBJECT|INTERFACE
-
-directive @id on FIELD_DEFINITION
-
 directive @remote on OBJECT|INTERFACE|UNION|INPUT_OBJECT|ENUM
-
-directive @remoteResponse(name: String) on FIELD_DEFINITION
-
-directive @search(by: [DgraphIndex!]) on FIELD_DEFINITION
 
 type ActivityAggregateResult {
   count: Int
@@ -12832,7 +12832,7 @@ type AddFilePayload {
 
 input AddLabelInput {
   rootnameid: String!
-  name: String! @w_alter(a:"lower") @x_alter(r:"unique", f:"rootnameid") @x_alter(r:"minLen", n:1)
+  name: String! @w_alter(a:"lower") @x_alter(r:"unique", f:"rootnameid")
   nodes: [NodeRef!] @x_alter(r:"oneByOne") @x_alter(r:"ref")
   description: String @x_alter(r:"maxLen", n:280)
   color: String
@@ -13033,7 +13033,7 @@ input AddProjectInput {
   rootnameid: String!
   parentnameid: String!
   nameid: String! @w_alter(a:"lower") @x_alter(r:"unique", f:"parentnameid") @x_alter(r:"minLen", n:1)
-  name: String! @x_alter(r:"minLen", n:1) @x_alter(r:"maxLen", n:100)
+  name: String!
   description: String @x_alter(r:"maxLen", n:280)
   status: ProjectStatus!
   columns: [ProjectColumnRef!]
@@ -13051,7 +13051,7 @@ type AddProjectPayload {
 
 input AddProjectTemplateInput {
   rootnameid: String!
-  name: String! @x_alter(r:"minLen", n:1)
+  name: String!
   description: String @x_alter(r:"minLen", n:3)
   nodes: [NodeRef!] @x_alter(r:"oneByOne") @x_alter(r:"ref")
   is_recursive: Boolean!
@@ -13077,7 +13077,7 @@ type AddReactionPayload {
 
 input AddRoleExtInput {
   rootnameid: String!
-  name: String! @w_alter(a:"lower") @x_alter(r:"unique", f:"rootnameid") @x_alter(r:"minLen", n:1)
+  name: String! @w_alter(a:"lower") @x_alter(r:"unique", f:"rootnameid")
   nodes: [NodeRef!] @x_alter(r:"oneByOne") @x_alter(r:"ref")
   about: String @x_alter(r:"maxLen", n:280)
   role_type: RoleType!
@@ -13123,7 +13123,7 @@ type AddTensionPayload {
 
 input AddTensionTemplateInput {
   rootnameid: String!
-  name: String! @x_alter(r:"minLen", n:1)
+  name: String!
   description: String @x_alter(r:"minLen", n:3)
   nodes: [NodeRef!] @x_alter(r:"oneByOne") @x_alter(r:"ref")
   is_recursive: Boolean!
@@ -14161,7 +14161,7 @@ enum LabelOrderable {
 
 input LabelPatch {
   rootnameid: String @x_patch_ro
-  name: String @w_alter(a:"lower") @x_alter(r:"unique", f:"rootnameid") @x_alter(r:"minLen", n:1)
+  name: String @w_alter(a:"lower") @x_alter(r:"unique", f:"rootnameid")
   nodes: [NodeRef!] @x_alter(r:"oneByOne") @x_alter(r:"ref")
   description: String @x_alter(r:"maxLen", n:280)
   color: String
@@ -14171,7 +14171,7 @@ input LabelPatch {
 input LabelRef {
   id: ID
   rootnameid: String
-  name: String @w_alter(a:"lower") @x_alter(r:"unique", f:"rootnameid") @x_alter(r:"minLen", n:1)
+  name: String @w_alter(a:"lower") @x_alter(r:"unique", f:"rootnameid")
   nodes: [NodeRef!] @x_alter(r:"oneByOne") @x_alter(r:"ref")
   description: String @x_alter(r:"maxLen", n:280)
   color: String
@@ -15227,7 +15227,7 @@ input ProjectPatch {
   rootnameid: String @x_patch_ro
   parentnameid: String @x_patch_ro
   nameid: String @w_alter(a:"lower") @x_alter(r:"unique", f:"parentnameid") @x_alter(r:"minLen", n:1)
-  name: String @x_alter(r:"minLen", n:1) @x_alter(r:"maxLen", n:100)
+  name: String
   description: String @x_alter(r:"maxLen", n:280)
   status: ProjectStatus
   columns: [ProjectColumnRef!]
@@ -15246,7 +15246,7 @@ input ProjectRef {
   rootnameid: String
   parentnameid: String
   nameid: String @w_alter(a:"lower") @x_alter(r:"unique", f:"parentnameid") @x_alter(r:"minLen", n:1)
-  name: String @x_alter(r:"minLen", n:1) @x_alter(r:"maxLen", n:100)
+  name: String
   description: String @x_alter(r:"maxLen", n:280)
   status: ProjectStatus
   columns: [ProjectColumnRef!]
@@ -15308,7 +15308,7 @@ enum ProjectTemplateOrderable {
 
 input ProjectTemplatePatch {
   rootnameid: String @x_patch_ro
-  name: String @x_alter(r:"minLen", n:1)
+  name: String
   description: String @x_alter(r:"minLen", n:3)
   nodes: [NodeRef!] @x_alter(r:"oneByOne") @x_alter(r:"ref")
   is_recursive: Boolean
@@ -15318,7 +15318,7 @@ input ProjectTemplatePatch {
 input ProjectTemplateRef {
   id: ID
   rootnameid: String
-  name: String @x_alter(r:"minLen", n:1)
+  name: String
   description: String @x_alter(r:"minLen", n:3)
   nodes: [NodeRef!] @x_alter(r:"oneByOne") @x_alter(r:"ref")
   is_recursive: Boolean
@@ -15514,7 +15514,7 @@ enum RoleExtOrderable {
 
 input RoleExtPatch {
   rootnameid: String @x_patch_ro
-  name: String @w_alter(a:"lower") @x_alter(r:"unique", f:"rootnameid") @x_alter(r:"minLen", n:1)
+  name: String @w_alter(a:"lower") @x_alter(r:"unique", f:"rootnameid")
   nodes: [NodeRef!] @x_alter(r:"oneByOne") @x_alter(r:"ref")
   about: String @x_alter(r:"maxLen", n:280)
   role_type: RoleType
@@ -15526,7 +15526,7 @@ input RoleExtPatch {
 input RoleExtRef {
   id: ID
   rootnameid: String
-  name: String @w_alter(a:"lower") @x_alter(r:"unique", f:"rootnameid") @x_alter(r:"minLen", n:1)
+  name: String @w_alter(a:"lower") @x_alter(r:"unique", f:"rootnameid")
   nodes: [NodeRef!] @x_alter(r:"oneByOne") @x_alter(r:"ref")
   about: String @x_alter(r:"maxLen", n:280)
   role_type: RoleType
@@ -15777,7 +15777,7 @@ enum TensionTemplateOrderable {
 
 input TensionTemplatePatch {
   rootnameid: String @x_patch_ro
-  name: String @x_alter(r:"minLen", n:1)
+  name: String
   description: String @x_alter(r:"minLen", n:3)
   nodes: [NodeRef!] @x_alter(r:"oneByOne") @x_alter(r:"ref")
   is_recursive: Boolean
@@ -15791,7 +15791,7 @@ input TensionTemplatePatch {
 input TensionTemplateRef {
   id: ID
   rootnameid: String
-  name: String @x_alter(r:"minLen", n:1)
+  name: String
   description: String @x_alter(r:"minLen", n:3)
   nodes: [NodeRef!] @x_alter(r:"oneByOne") @x_alter(r:"ref")
   is_recursive: Boolean

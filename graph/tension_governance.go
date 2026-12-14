@@ -75,8 +75,11 @@ func resolveGovernanceSubject(tension *model.Tension, operation governanceOperat
 	if fragment.Name == nil || *fragment.Name == "" {
 		return nil, fmt.Errorf("governance node fragment requires a name")
 	}
-	if err := auth.ValidateName(*fragment.Name); err != nil {
-		return nil, err
+	// Only publish writes the name: a legacy name must not block the other operations.
+	if operation == governancePublish {
+		if err := auth.ValidateName(*fragment.Name); err != nil {
+			return nil, err
+		}
 	}
 	if fragment.RoleType != nil && codec.IsMembershipRoleType(*fragment.RoleType) {
 		return nil, fmt.Errorf("Membership roles are protected and cannot be created like this.")

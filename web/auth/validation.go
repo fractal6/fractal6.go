@@ -249,8 +249,8 @@ func ValidateNewUser(creds model.UserCreds) error {
 	if err != nil {
 		return err
 	}
-	// Name validation
-	if name != nil {
+	// Name validation (an empty name means no name)
+	if name != nil && *name != "" {
 		err = ValidateName(*name)
 		if err != nil {
 			return err

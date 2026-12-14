@@ -23,6 +23,7 @@
 package orgimport
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -31,6 +32,7 @@ import (
 	"fractale/fractal6.go/graph/codec"
 	"fractale/fractal6.go/graph/model"
 	"fractale/fractal6.go/internal/tools"
+	"fractale/fractal6.go/web/auth"
 )
 
 //
@@ -95,10 +97,17 @@ func ParseByFormat(format string, sheets map[string][][]string) (*ImportNode, er
 // Organisation builder
 //
 
+// ErrInvalidName marks an import refused for a name of the spreadsheet (user error), before anything is created.
+var ErrInvalidName = errors.New("empty or invalid name")
+
 // BuildOrgFromTree creates a Fractale organisation from an ImportNode tree.
 func BuildOrgFromTree(uctx *model.UserCtx, form model.OrgaForm, tree *ImportNode, visibility model.NodeVisibility) error {
 	nameid := form.Nameid
 	mode := model.NodeModeCoordinated
+
+	if err := sanitizeNames(tree); err != nil {
+		return err
+	}
 
 	// Create root node, its control tension and the owner role
 	if _, err := graph.CreateRootOrga(uctx, form, visibility, buildMandateRef(tree)); err != nil {
@@ -123,6 +132,31 @@ func BuildOrgFromTree(uctx *model.UserCtx, form model.OrgaForm, tree *ImportNode
 		}
 	}
 
+	return nil
+}
+
+// sanitizeNames rewrites the name of every imported circle, role and role template under parent.
+// Roles are linked to their template by name, so both sides get the same rewrite.
+func sanitizeNames(parent *ImportNode) error {
+	for _, child := range parent.Children {
+		raw := child.Name
+		child.Name = auth.SanitizeName(raw)
+		if auth.ValidateName(child.Name) != nil {
+			return fmt.Errorf("%s %q under %q: %w", child.Type, raw, parent.Name, ErrInvalidName)
+		}
+		child.RoleExtRef = auth.SanitizeName(child.RoleExtRef)
+		if err := sanitizeNames(child); err != nil {
+			return err
+		}
+	}
+	// NOTE(debt): two templates sanitized to the same name are both created and all their roles link to the last one, revisit if imports hit it.
+	for _, re := range parent.RoleExtTemplates {
+		raw := re.Name
+		re.Name = auth.SanitizeName(raw)
+		if auth.ValidateName(re.Name) != nil {
+			return fmt.Errorf("role template %q: %w", raw, ErrInvalidName)
+		}
+	}
 	return nil
 }
 

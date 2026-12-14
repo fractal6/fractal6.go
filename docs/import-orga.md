@@ -33,6 +33,8 @@ The handler authenticates and parses the form, the reader turns the file into
 builder persists it: root node, control tension and owner role via `graph.CreateRootOrga`
 (shared with `CreateOrga`), then RoleExt templates, then circles and roles created
 recursively with a governance tension each.
+Imported circle, role and role-template names are sanitized before anything is created
+(forbidden characters replaced by `_`, see `SanitizeName` in `web/auth/codecs.go`).
 Every governance tension stores a complete Node fragment and then links
 `Node.source` / `Tension.governed_node` for the Node it just created.
 

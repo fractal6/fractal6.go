@@ -18,43 +18,75 @@
  * along with Fractale.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-// Wire-shape tests for the Postal JSON body. The previous %q-templated
-// implementation was fragile against attachment payloads carrying special
-// characters; these tests pin the encoding/json contract so future edits
-// don't accidentally reintroduce a hand-rolled JSON template.
+// Wire-shape tests for the Postal JSON body built by buildPostalBody: they pin
+// the encoding/json contract (no hand-rolled JSON template) and the quoting of
+// the address headers carrying the user-controlled author name.
 
 package email
 
 import (
 	"encoding/json"
+	"net/mail"
 	"strings"
 	"testing"
 )
 
-// buildPostalBody mirrors the body-assembly block in SendEventNotificationEmail.
-// Kept in test code (not exported in production) so changes to the actual
-// site stay visible in diff review; if the production shape diverges, this
-// test will fail loudly.
-func buildPostalBody(author, email, subject, htmlBody, plainBody, tid string, attachments []postalAttachment) ([]byte, error) {
-	body := map[string]any{
-		"from":       author + " <notifications@" + DOMAIN + ">",
-		"to":         []string{email},
-		"subject":    subject,
-		"html_body":  htmlBody,
-		"plain_body": plainBody,
-		"headers": map[string]string{
-			"In-Reply-To": "<tension/" + tid + "@" + DOMAIN + ">",
-			"References":  "<tension/" + tid + "@" + DOMAIN + ">",
-		},
+func TestPostalBody_AddressHeaders(t *testing.T) {
+	cases := []struct {
+		name, author, kind, uid string
+		wantReplyTo, wantRef    string
+	}{
+		{"tension", "Adrien D. (@dtrckd)", "tension", "0xT", "notifications+t0xT@test.example", "<tension/0xT@test.example>"},
+		{"contract", "Adrien D. (@dtrckd)", "contract", "0xC", "notifications+c0xC@test.example", "<contract/0xC@test.example>"},
+		{"no name", "@dtrckd", "tension", "0xT", "notifications+t0xT@test.example", "<tension/0xT@test.example>"},
+		{"comma", "Doe, John (@jd)", "tension", "0xT", "notifications+t0xT@test.example", "<tension/0xT@test.example>"},
+		{"double quote", `Jo "the" Doe (@jo)`, "tension", "0xT", "notifications+t0xT@test.example", "<tension/0xT@test.example>"},
+		{"non-ascii", "Zoé Müller (@zoe)", "contract", "0xC", "notifications+c0xC@test.example", "<contract/0xC@test.example>"},
 	}
-	if len(attachments) > 0 {
-		body["attachments"] = attachments
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			raw, err := buildPostalBody(c.author, "to@example", "subj", "", "", c.kind, c.uid, nil)
+			if err != nil {
+				t.Fatalf("marshal: %v", err)
+			}
+			var got struct {
+				From    string            `json:"from"`
+				ReplyTo string            `json:"reply_to"`
+				Headers map[string]string `json:"headers"`
+			}
+			if err := json.Unmarshal(raw, &got); err != nil {
+				t.Fatalf("unmarshal: %v", err)
+			}
+			for _, h := range []struct{ value, wantAddr string }{
+				{got.From, "notifications@test.example"},
+				{got.ReplyTo, c.wantReplyTo},
+			} {
+				addr, err := mail.ParseAddress(h.value)
+				if err != nil {
+					t.Fatalf("ParseAddress(%q): %v", h.value, err)
+				}
+				if addr.Address != h.wantAddr {
+					t.Errorf("address of %q = %q, want %q", h.value, addr.Address, h.wantAddr)
+				}
+				if addr.Name != c.author {
+					t.Errorf("display name of %q = %q, want %q", h.value, addr.Name, c.author)
+				}
+			}
+			// A comma in the name must not split Reply-To (the inbound routing key).
+			if list, err := mail.ParseAddressList(got.ReplyTo); err != nil || len(list) != 1 {
+				t.Errorf("ParseAddressList(%q) = %d addresses (err %v), want 1", got.ReplyTo, len(list), err)
+			}
+			for _, h := range []string{"In-Reply-To", "References"} {
+				if got.Headers[h] != c.wantRef {
+					t.Errorf("%s = %q, want %q", h, got.Headers[h], c.wantRef)
+				}
+			}
+		})
 	}
-	return json.Marshal(body)
 }
 
 func TestPostalBody_OmitsAttachmentsWhenEmpty(t *testing.T) {
-	raw, err := buildPostalBody("Alice", "to@example", "subj", "<p>hi</p>", "hi", "0xT", nil)
+	raw, err := buildPostalBody("Alice", "to@example", "subj", "<p>hi</p>", "hi", "tension", "0xT", nil)
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
@@ -66,7 +98,7 @@ func TestPostalBody_OmitsAttachmentsWhenEmpty(t *testing.T) {
 		t.Errorf("attachments field should be omitted when slice is empty; body: %s", raw)
 	}
 	// Top-level keys we depend on are present.
-	for _, k := range []string{"from", "to", "subject", "html_body", "plain_body", "headers"} {
+	for _, k := range []string{"from", "reply_to", "to", "subject", "html_body", "plain_body", "headers"} {
 		if _, has := got[k]; !has {
 			t.Errorf("missing top-level key %q", k)
 		}
@@ -77,7 +109,7 @@ func TestPostalBody_BucketAOnly_HasContentID(t *testing.T) {
 	atts := []postalAttachment{
 		{Name: "paste.png", ContentType: "image/png", Data: "AAAA", ContentID: "0xF@test.example"},
 	}
-	raw, err := buildPostalBody("Alice", "to@example", "subj", "", "", "0xT", atts)
+	raw, err := buildPostalBody("Alice", "to@example", "subj", "", "", "tension", "0xT", atts)
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
@@ -92,7 +124,7 @@ func TestPostalBody_BucketBOnly_OmitsContentID(t *testing.T) {
 	atts := []postalAttachment{
 		{Name: "report.pdf", ContentType: "application/pdf", Data: "AAAA"},
 	}
-	raw, err := buildPostalBody("Alice", "to@example", "subj", "", "", "0xT", atts)
+	raw, err := buildPostalBody("Alice", "to@example", "subj", "", "", "tension", "0xT", atts)
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
@@ -106,7 +138,7 @@ func TestPostalBody_Mixed_KeepsBucketAndOrder(t *testing.T) {
 		{Name: "paste.png", ContentType: "image/png", Data: "B64", ContentID: "0x1@test.example"},
 		{Name: "report.pdf", ContentType: "application/pdf", Data: "B64"},
 	}
-	raw, err := buildPostalBody("Alice", "to@example", "subj", "", "", "0xT", atts)
+	raw, err := buildPostalBody("Alice", "to@example", "subj", "", "", "tension", "0xT", atts)
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
@@ -122,7 +154,7 @@ func TestPostalBody_SpecialCharsInSubject(t *testing.T) {
 	// encoding/json must escape quote, newline, and unicode cleanly — the
 	// reason we migrated off the hand-rolled %q template in the first place.
 	in := `weird "subject" with \n control` + "\n" + `chars`
-	raw, err := buildPostalBody("Alice", "to@example", in, "", "", "0xT", nil)
+	raw, err := buildPostalBody("Alice", "to@example", in, "", "", "tension", "0xT", nil)
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}

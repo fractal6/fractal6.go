@@ -29,6 +29,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/mail"
 	"os"
 	"regexp"
 	"strings"
@@ -320,15 +321,18 @@ func SendOwnerGrantedEmail(username, nameid, orgName string) error {
     </html>`, orgUrl, orgName, nameid, memberUrl)
 
 	plainContent, _ := tools.HTMLToMarkdown(content)
-	body := fmt.Sprintf(`{
-        "from": "Fractale <noreply@`+DOMAIN+`>",
-        "to": ["%s"],
-        "subject": "Ownership of %s was granted",
-        "html_body": "%s",
-        "plain_body": "%s"
-    }`, email, orgName, tools.CleanString(content, true), tools.QuoteString(plainContent))
+	body, err := json.Marshal(map[string]any{
+		"from":       "Fractale <noreply@" + DOMAIN + ">",
+		"to":         []string{email},
+		"subject":    fmt.Sprintf("Ownership of %s was granted", orgName),
+		"html_body":  tools.CleanString(content, false),
+		"plain_body": plainContent,
+	})
+	if err != nil {
+		return err
+	}
 
-	return sendPostal([]byte(body))
+	return sendPostal(body)
 }
 
 //
@@ -362,6 +366,33 @@ func FetchContractAttachments(notif model.ContractNotif) *Attachments {
 	defer cancel()
 	att := buildAttachments(ctx, storage.Global(), fromDBFiles(cfiles))
 	return &att
+}
+
+// buildPostalBody returns the Postal request body of a notification about a
+// "tension" or "contract" (kind) identified by uid. Built via encoding/json:
+// hand-rolled %q-escaping across megabyte-sized base64 attachments is too fragile.
+// mail.Address quotes (or RFC 2047-encodes) the user-controlled display name.
+func buildPostalBody(author, email, subject, htmlBody, plainBody, kind, uid string, attachments []postalAttachment) ([]byte, error) {
+	ref := fmt.Sprintf("<%s/%s@"+DOMAIN+">", kind, uid)
+	bodyPayload := map[string]any{
+		"from":       (&mail.Address{Name: author, Address: "notifications@" + DOMAIN}).String(),
+		"reply_to":   (&mail.Address{Name: author, Address: "notifications+" + kind[:1] + uid + "@" + DOMAIN}).String(), // inbound routing key, see parseReplyTarget
+		"to":         []string{email},
+		"subject":    subject,
+		"html_body":  htmlBody,
+		"plain_body": plainBody,
+		"headers": map[string]string{
+			"In-Reply-To": ref,
+			"References":  ref,
+		},
+	}
+	if len(attachments) > 0 {
+		bodyPayload["attachments"] = attachments
+	}
+	// @TODO; "List-Unsubscribe": "<%s>"
+	// see https://github.com/postalserver/postal/issues/2788
+	// Other fields: http://apiv1.postalserver.io/controllers/send/message
+	return json.Marshal(bodyPayload)
 }
 
 func SendEventNotificationEmail(ui model.UserNotifInfo, notif model.EventNotif, att *Attachments) error {
@@ -572,27 +603,7 @@ func SendEventNotificationEmail(ui model.UserNotifInfo, notif model.EventNotif, 
     </html>`, payload)
 	plainContent, _ := tools.HTMLToMarkdown(content)
 
-	// Postal request body — built via encoding/json now that `attachments`
-	// carries variable-length base64 payloads. Hand-rolled %q-escaping
-	// across megabyte-sized attachment blobs is too fragile.
-	bodyPayload := map[string]any{
-		"from":       fmt.Sprintf("%s <notifications@"+DOMAIN+">", author),
-		"to":         []string{email},
-		"subject":    subject,
-		"html_body":  content,
-		"plain_body": plainContent,
-		"headers": map[string]string{
-			"In-Reply-To": fmt.Sprintf("<tension/%s@"+DOMAIN+">", notif.Tid),
-			"References":  fmt.Sprintf("<tension/%s@"+DOMAIN+">", notif.Tid),
-		},
-	}
-	if len(att.payload) > 0 {
-		bodyPayload["attachments"] = att.payload
-	}
-	// @TODO; "List-Unsubscribe": "<%s>"
-	// see https://github.com/postalserver/postal/issues/2788
-	// Other fields: http://apiv1.postalserver.io/controllers/send/message
-	body, err := json.Marshal(bodyPayload)
+	body, err := buildPostalBody(author, email, subject, content, plainContent, "tension", notif.Tid, att.payload)
 	if err != nil {
 		return err
 	}
@@ -748,21 +759,7 @@ func SendContractNotificationEmail(ui model.UserNotifInfo, notif model.ContractN
     </html>`, payload)
 	plainContent, _ := tools.HTMLToMarkdown(content)
 
-	bodyPayload := map[string]any{
-		"from":       fmt.Sprintf("%s <notifications@"+DOMAIN+">", author),
-		"to":         []string{email},
-		"subject":    subject,
-		"html_body":  content,
-		"plain_body": plainContent,
-		"headers": map[string]string{
-			"In-Reply-To": fmt.Sprintf("<contract/%s@"+DOMAIN+">", notif.Contract.ID),
-			"References":  fmt.Sprintf("<contract/%s@"+DOMAIN+">", notif.Contract.ID),
-		},
-	}
-	if len(att.payload) > 0 {
-		bodyPayload["attachments"] = att.payload
-	}
-	body, err := json.Marshal(bodyPayload)
+	body, err := buildPostalBody(author, email, subject, content, plainContent, "contract", notif.Contract.ID, att.payload)
 	if err != nil {
 		return err
 	}

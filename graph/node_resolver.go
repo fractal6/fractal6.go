@@ -101,7 +101,10 @@ func addNodeArtefactHook(ctx context.Context, obj any, next graphql.Resolver) (a
 	var inputs []AddArtefactInput
 	ExtractInputs(ctx, &inputs)
 	for _, input := range inputs {
-		if err := checkNoSep(input.Name, input.Color); err != nil {
+		if err := auth.ValidateName(Deref(input.Name)); err != nil {
+			return nil, err
+		}
+		if err := checkNoSep(input.Color); err != nil {
 			return nil, LogErr("Invalid input", err)
 		}
 		if len(input.Nodes) == 0 {
@@ -151,7 +154,12 @@ func updateNodeArtefactHook(ctx context.Context, obj any, next graphql.Resolver)
 	var input UpdateArtefactInput
 	ExtractInput(ctx, &input)
 	if input.Set != nil {
-		if err := checkNoSep(input.Set.Name, input.Set.Color); err != nil {
+		if input.Set.Name != nil {
+			if err := auth.ValidateName(*input.Set.Name); err != nil {
+				return nil, err
+			}
+		}
+		if err := checkNoSep(input.Set.Color); err != nil {
 			return nil, LogErr("Invalid input", err)
 		}
 	}

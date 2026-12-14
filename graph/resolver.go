@@ -94,7 +94,7 @@ func Init() gen.Config {
 	c.Directives.Hook_deleteUserInput = nothing
 	// --
 	c.Directives.Hook_addUser = nothing
-	c.Directives.Hook_updateUser = nothing
+	c.Directives.Hook_updateUser = updateUserHook
 	c.Directives.Hook_deleteUser = nothing
 	// RoleExt
 	c.Directives.Hook_getRoleExtInput = nothing

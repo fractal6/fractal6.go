@@ -15,17 +15,29 @@ func SetTestPostalKey(t *testing.T, key string) {
 	t.Cleanup(func() { postalWebhookPK = previous })
 }
 
-// TestParseEmailReferences covers the inbound-reply routing header. The
-// References value is sender-controlled, so the parser must reject anything
+// TestParseReplyTarget covers inbound-reply routing (Reply-To tag, then
+// References). Both are sender-controlled, so the parser must reject anything
 // that isn't a well-formed uid (it feeds DQL uid() roots downstream) and must
 // not panic on malformed input.
-func TestParseEmailReferences(t *testing.T) {
+func TestParseReplyTarget(t *testing.T) {
 	cases := []struct {
-		name, refs string
-		wantTid    string
-		wantCid    string
-		wantErr    bool
+		name, rcpt, refs string
+		wantTid          string
+		wantCid          string
+		wantErr          bool
 	}{
+		// Reply-To tag
+		{name: "tension tag", rcpt: "notifications+t0x123@fractale.co", wantTid: "0x123"},
+		{name: "contract tag", rcpt: "notifications+c0xabc@fractale.co", wantCid: "0xabc"},
+		{name: "tag wins over refs", rcpt: "notifications+t0x1@d", refs: "<tension/0x2@d>", wantTid: "0x1"},
+		{name: "no tag falls back to refs", rcpt: "notifications@d", refs: "<contract/0x2@d>", wantCid: "0x2"},
+		{name: "unknown tag falls back to refs", rcpt: "notifications+foo@d", refs: "<tension/0x2@d>", wantTid: "0x2"},
+		{name: "empty tag id falls back to refs", rcpt: "notifications+t@d", refs: "<tension/0x2@d>", wantTid: "0x2"},
+		{name: "no tag no refs", rcpt: "notifications@d"},
+		{name: "non-hex tag", rcpt: "notifications+tabc@d", wantErr: true},
+		{name: "comma list tag", rcpt: "notifications+t0x1,0x2@d", wantErr: true},
+
+		// References
 		{name: "tension ref", refs: "<tension/0x123@fractale.co>", wantTid: "0x123"},
 		{name: "contract ref", refs: "<contract/0xabc@fractale.co>", wantCid: "0xabc"},
 		{name: "picks first of many", refs: "<other/x@d> <tension/0x1@d> <contract/0x2@d>", wantTid: "0x1"},
@@ -48,7 +60,7 @@ func TestParseEmailReferences(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			tid, cid, err := parseEmailReferences(c.refs)
+			tid, cid, err := parseReplyTarget(c.rcpt, c.refs)
 			if (err != nil) != c.wantErr {
 				t.Fatalf("err = %v, wantErr = %v", err, c.wantErr)
 			}

@@ -480,7 +480,7 @@ func (dg Dgraph) GetUctxFull(fieldid string, userid string) (*model.UserCtx, err
 func (dg Dgraph) GetUctx(fieldid string, userid string) (*model.UserCtx, error) {
 	user, err := dg.GetUctxFull(fieldid, userid)
 	if err != nil {
-		return user, nil
+		return nil, err
 	}
 	if user == nil || user.Username == "" {
 		return nil, fmt.Errorf("User not found for '%s': %s", fieldid, userid)

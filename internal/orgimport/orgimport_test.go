@@ -1,6 +1,7 @@
 package orgimport
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -177,6 +178,58 @@ func TestParseHolaSpiritSortByCreated(t *testing.T) {
 	}
 	if tree.Children[1].Name != "Newer Role" {
 		t.Errorf("second child = %q, want 'Newer Role'", tree.Children[1].Name)
+	}
+}
+
+func TestSanitizeNames(t *testing.T) {
+	header := []string{"Circle ID", "Circle", "Role ID", "Role", "Template", "IsCircle", "Purpose"}
+	sheets := map[string][][]string{
+		"Circles & Roles": {
+			header,
+			{"", "", "root-id", "Root", "", "TRUE", ""},
+			{"root-ref", "Root", "c1", `Ops, "Core"`, "", "TRUE", ""},
+			{"root-ref", "Root", "r1", `Lead {"Ops"}`, "TRUE", "FALSE", "Lead the team"},
+		},
+	}
+	tree, err := parseHolaSpirit(sheets)
+	if err != nil {
+		t.Fatalf("parseHolaSpirit() error: %v", err)
+	}
+	if err := sanitizeNames(tree); err != nil {
+		t.Fatalf("sanitizeNames() error: %v", err)
+	}
+
+	names := map[model.NodeType]string{}
+	for _, c := range tree.Children {
+		names[c.Type] = c.Name
+		if c.Type == model.NodeTypeRole && c.RoleExtRef != c.Name {
+			t.Errorf("role RoleExtRef = %q, want %q", c.RoleExtRef, c.Name)
+		}
+	}
+	if got, want := names[model.NodeTypeCircle], "Ops_ _Core_"; got != want {
+		t.Errorf("circle name = %q, want %q", got, want)
+	}
+	if got, want := names[model.NodeTypeRole], "Lead __Ops__"; got != want {
+		t.Errorf("role name = %q, want %q", got, want)
+	}
+	// The template keeps the name its roles reference
+	if len(tree.RoleExtTemplates) != 1 || tree.RoleExtTemplates[0].Name != "Lead __Ops__" {
+		t.Errorf("role templates = %+v, want one named %q", tree.RoleExtTemplates, "Lead __Ops__")
+	}
+
+	// A name left empty fails the import and names its parent
+	sheets["Circles & Roles"] = append(sheets["Circles & Roles"], []string{"root-ref", "Root", "r2", " ", "", "FALSE", ""})
+	tree, err = parseHolaSpirit(sheets)
+	if err != nil {
+		t.Fatalf("parseHolaSpirit() error: %v", err)
+	}
+	err = sanitizeNames(tree)
+	if !errors.Is(err, ErrInvalidName) {
+		t.Fatalf("sanitizeNames() error = %v, want ErrInvalidName", err)
+	}
+	// The message goes to the user as is: plain text, no JSON payload
+	if got, want := err.Error(), `Role "" under "Root": empty or invalid name`; got != want {
+		t.Errorf("sanitizeNames() error = %q, want %q", got, want)
 	}
 }
 
