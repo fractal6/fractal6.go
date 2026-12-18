@@ -68,6 +68,7 @@ type EmailForm struct {
 	Msg                string              `json:"plain_body"`
 	HtmlMsg            string              `json:"html_body"`
 	References         string              `json:"references"`
+	AutoSubmitted      string              `json:"auto_submitted"`
 	AttachmentQuantity int                 `json:"attachment_quantity"`
 	Attachments        []InboundAttachment `json:"attachments"`
 }
@@ -128,9 +129,141 @@ func parseReplyTarget(rcptTo, references string) (tid string, contractid string,
 	return tid, contractid, nil
 }
 
+// inboundBody returns the message as markdown reduced to what the sender
+// wrote; "" when nothing else is left. Steps 1-3 run on html_body when there
+// is one, else step 3 alone on plain_body; step 4 belongs to the handlers.
+// sigCIDs are the cid tokens of the images of the signature step 1 removed.
+//
+// What is filtered out of a received email, in pipeline order:
+//
+//	Removed                         | Recognised by                                              | Where
+//	-- 1. html_body, raw
+//	signature                       | client class/id: Gmail, Thunderbird, Proton, Outlook       | StripEmailHTML
+//	quoted message and its          | client class or blockquote type=cite: Gmail, Thunderbird,  | StripEmailHTML
+//	"On ... wrote:" line            | Apple Mail, Yahoo, Proton; only when no text or image      |
+//	                                | follows the quote (top-posted reply)                       |
+//	-- 2. HTML -> markdown
+//	unsafe or unknown HTML          | allowlist: other tags (text kept, script/style content     | HTMLToMarkdown (mdSanitizer)
+//	                                | dropped), comments, attributes except href, src, alt       |
+//	(nothing: lines kept apart)     | a div is on its own line, a blockquote has a blank line    | HTMLToMarkdown (renderNode),
+//	                                | around it and a quote kept by step 1 starts a paragraph: a | StripEmailHTML
+//	                                | reply never shares a line with a quote header or quoted    |
+//	                                | text, which step 3 reads line by line                      |
+//	-- 3. markdown, or plain_body when there is no html_body
+//	Fractale notification footer    | line "You are receiving this because" or "View it on       | stripFractaleFooter
+//	and the quote around it         | Fractale": a quote is only cut with it, a header alone     |
+//	                                | proves nothing. If ">"-quoted: drop the contiguous ">"/    |
+//	                                | blank block holding it plus a header directly above (known |
+//	                                | header, or notifications[+<tag>]@<server.domain> ending    |
+//	                                | with ":"), keeping text above and below; if an unquoted    |
+//	                                | line sits between an earlier header/address and that block |
+//	                                | (interleaved reply), keep quotes as-is and run signature   |
+//	                                | passes only. If unquoted: cut at the higher of the nearest |
+//	                                | recognised header or notifications[+<tag>]@<server.domain> |
+//	                                | line (dropping trailing separator lines if cutting at the  |
+//	                                | address); else drop the footer (and preceding "—") only    |
+//	(the header looked for above)   | "On ... wrote:" in EN, FR, DE, ES, IT (also wrapped on two | isQuoteHeader
+//	                                | lines): starts its line, ends it with ":" and names the    |
+//	                                | author by "@username" or notifications[+<tag>]@<domain>;   |
+//	                                | or Outlook's "---Original Message---" divider in those 5   |
+//	                                | languages                                                  |
+//	"-- " signature                 | "--" line after a blank line, then one block ending the    | stripTrailingSignature
+//	                                | message                                                    |
+//	mail-app footer                 | last non-blank line starting with an EN/FR mail-app prefix | stripMailAppFooter
+//	                                | ("Sent from my ...", "Get Outlook for ..."), no tail bound |
+//	signature without delimiter     | last paragraph holding the sender's address (mail_from) as | stripSenderSignature
+//	                                | a whole address, unless it is the only paragraph           |
+//	phone numbers (masked: all but  | runs of 9 to 15 digits and phone separators in the last    | maskTrailingPhones
+//	the last two digits become "*") | paragraph, written with a "+", a leading 0 or one kind of  |
+//	                                | separator among space, dot and dash (never mixed); not     |
+//	                                | URLs, "cid:", IP addresses; only when no signature was     |
+//	                                | found by any rule above (step 1 included)                  |
+//	-- 4. handlers
+//	the whole mail                  | automatic one (out of office, auto-generated): header      | decodeInboundEmail
+//	                                | Auto-Submitted set and not "no"; ignored with a 200 before |
+//	                                | step 1                                                     |
+//	signature images                | attachment of an image the removed signature embedded,     | dropSignatureAttachments (cid.go)
+//	                                | when exactly one filename matches its cid (whole token,    |
+//	                                | part before "@", or that part plus an extension)           |
+//	the whole reply                 | nothing left and no attachment: refused with a 400         | Notifications
+//	                                | (Mailing still creates the tension from the subject)       |
+//	other attachments               | already on the tension (same filename and size: a quoted   | processInboundAttachments
+//	                                | image re-attached); beyond the count cap; over the         |
+//	                                | per-file size cap; bad base64; all when storage is off     |
+//	"![](cid:...)" image references | no attachment left to pair with                            | resolveCIDs (cid.go)
+//
+// Not filtered (known gaps):
+//   - Any quote without the Fractale footer in it, header and ">" lines
+//     included: quote of a mail that is not one of our notifications, forward,
+//     footer trimmed by the client or the sender, footer quoted two levels deep
+//     ("> > You are ..."). Step 1 aside, which goes by client markup alone.
+//   - Around the footer, Outlook's quote (a "From: / Sent: / To: / Subject:"
+//     block without the "Original Message" divider) and quote headers in
+//     languages other than EN, FR, DE, ES, IT, when they do not print our
+//     address. For a ">"-quoted notification with such a header, the quoted
+//     block is cut but the header line stays.
+//   - Quote headers naming neither an "@username" nor our address (quote of a
+//     mail that is not one of our notifications, client printing the bare name),
+//     or following reply text on the same line: not taken for headers. The
+//     latter only when written so, in one text run or in a plain_body: step 2
+//     puts the header of an HTML part on its own line.
+//   - A quote-only reply re-attaching an image already on the tension: the
+//     empty check runs before that attachment is dropped, an empty comment is
+//     stored. Accepted.
+//   - The first line of such a header when it is hard-wrapped with our address
+//     on its second line.
+//   - Signatures with neither client markup, "-- " delimiter nor the sender's
+//     address (name and phone only in a plain_body, for instance): kept, with
+//     the phone numbers masked, except one written bare without a leading 0
+//     ("612345678") or with mixed separators ("(555) 123-4567").
+//   - Interleaved replies: in a reply interleaved inside a ">"-quoted
+//     notification, quoted text is intentionally kept (trailing signatures are
+//     still stripped).
+//   - Automatic mails without the Auto-Submitted header (some autoresponders
+//     and bounces): stored like any reply.
+//   - A signature image whose attachment filename does not match its cid, or
+//     matches along with another attachment: stays a plain attachment.
+//   - Link and image targets: any URL scheme passes (javascript:, data:), remote
+//     images too.
+//   - "cid:" image references when no attachment is processed (none sent, or
+//     storage off).
+//
+// Cut although written by the sender:
+//   - A forward the client wraps in a quote node with nothing below it (Apple
+//     Mail's blockquote type=cite): removed like a top-posted quote. Accepted.
+//   - Reply text on the same line as a header holding our address, when the
+//     Fractale footer is below: the line is cut whole. Only when written so, in
+//     one text run or in a plain_body: step 2 never joins them.
+//   - Phone-like numbers of the last paragraph when no signature was found:
+//     masked, also in a new mail to an organisation.
+//   - Answers inside or below an unquoted notification (footer line carries no
+//     ">"): the unquoted-footer rule cuts from the quote header or our address
+//     to the end. Interleaved and bottom-posted replies on a ">"-quoted
+//     notification are kept.
+//   - Any last non-blank line starting with one of the EN/FR mail-app footer
+//     prefixes (regardless of length), or a last paragraph naming the sender's
+//     own address.
+func inboundBody(form EmailForm) (msg string, sigCIDs []string) {
+	// The From of our outbound mails (web/email/main.go), anchor of the quote in a reply to one of them.
+	notifier := "notifications@" + serverDomain
+
+	// Prefer html_body to avoid email line-wrapping artifacts in plain_body
+	if strings.TrimSpace(form.HtmlMsg) != "" {
+		if stripped, signed, cids, err := StripEmailHTML(form.HtmlMsg); err == nil {
+			if md, err := HTMLToMarkdown(stripped); err == nil {
+				// NOTE(safety): an empty result stays empty, plain_body lacks the client markup and would leak a signature+quote-only reply.
+				return StripEmailQuote(md, form.From, notifier, signed), cids
+			}
+		}
+	}
+	// Trimmed so a blank plain_body reads as empty, like the HTML path.
+	return strings.TrimSpace(StripEmailQuote(form.Msg, form.From, notifier, false)), nil
+}
+
 // decodeInboundEmail validates the Postal signature, decodes the webhook body
-// and returns the message as markdown with the quoted original stripped. On
-// failure the HTTP error has been written.
+// and returns it with the message cleaned by inboundBody and the attachments
+// rid of the signature images. On false the response has been written: an HTTP
+// error, or a 200 for an automatic mail, which is ignored.
 func decodeInboundEmail(w http.ResponseWriter, r *http.Request) (EmailForm, string, bool) {
 	if err := ValidatePostalSignature(r, postalWebhookPK); err != nil {
 		http.Error(w, err.Error(), 400)
@@ -140,20 +273,26 @@ func decodeInboundEmail(w http.ResponseWriter, r *http.Request) (EmailForm, stri
 	if !decodeBody(w, r, &form) {
 		return EmailForm{}, "", false
 	}
-	// Prefer html_body to avoid email line-wrapping artifacts in plain_body
-	msg := form.Msg
-	if form.HtmlMsg != "" {
-		if converted, err := HTMLToMarkdown(form.HtmlMsg); err == nil && converted != "" {
-			msg = converted
-		}
+	// An automatic mail (out of office, auto-generated) would be stored as a comment and re-emailed to every subscriber; 200 so Postal neither retries nor bounces.
+	if auto := strings.ToLower(strings.TrimSpace(form.AutoSubmitted)); auto != "" && auto != "no" {
+		w.WriteHeader(http.StatusOK)
+		return EmailForm{}, "", false
 	}
-	return form, StripEmailQuote(msg), true
+	msg, sigCIDs := inboundBody(form)
+	form.Attachments = dropSignatureAttachments(sigCIDs, form.Attachments)
+	return form, msg, true
 }
 
 // Handle user email responses. Receiving email response from email notifications.
 func Notifications(w http.ResponseWriter, r *http.Request) {
 	form, msg, ok := decodeInboundEmail(w, r)
 	if !ok {
+		return
+	}
+	// Fail closed: a reply reduced to nothing (signature/quote only) is not stored, unless it carries attachments.
+	// NOTE(debt): attachments already on the tension are only dropped later (processInboundAttachments), so a quote-only reply re-attaching one passes; accepted.
+	if msg == "" && len(form.Attachments) == 0 {
+		http.Error(w, "Empty message", 400)
 		return
 	}
 	tid, contractid, err := parseReplyTarget(form.To, form.References)

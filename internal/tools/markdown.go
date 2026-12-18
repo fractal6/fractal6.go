@@ -29,8 +29,10 @@ import (
 	"golang.org/x/net/html"
 )
 
-// mdSanitizer strips dangerous HTML (script, event handlers, javascript: URLs)
-// while preserving structural tags used by HTMLToMarkdown.
+// mdSanitizer is a tag/attribute allowlist: it keeps the structural tags used
+// by HTMLToMarkdown, unwraps the others (script and style lose their content)
+// and removes every other attribute (class, id, style, event handlers).
+// NOTE(safety): no URL-scheme filtering, href and src values pass with any scheme (javascript:, data:).
 var mdSanitizer = func() *bluemonday.Policy {
 	p := bluemonday.NewPolicy()
 	p.AllowElements(
@@ -60,6 +62,8 @@ var reBlankLines = regexp.MustCompile(`[ \t]*\n(?:[ \t]*\n)+`)
 // HTMLToMarkdown converts HTML content to markdown.
 // Handles: p, br, strong/b, em/i, a, ul/ol/li, h1-h6, blockquote,
 // pre/code, del/s, hr, img, table, details/summary, and nested lists.
+// Blocks never share a line with their neighbours: a div starts and ends its
+// line (hard break), a blockquote is set apart by a blank line on both sides.
 func HTMLToMarkdown(s string) (string, error) {
 	if s == "" {
 		return "", nil
@@ -109,6 +113,13 @@ func collectText(n *html.Node, listPrefix string) string {
 	var buf strings.Builder
 	renderChildren(&buf, n, listPrefix)
 	return buf.String()
+}
+
+// endLine ends the current line of buf with a markdown hard break; no-op at a line start, so it never adds a blank line.
+func endLine(buf *strings.Builder) {
+	if s := buf.String(); s != "" && !strings.HasSuffix(s, "\n") {
+		buf.WriteString("  \n")
+	}
 }
 
 // isInsidePre checks whether the node is inside a <pre> element.
@@ -179,12 +190,16 @@ func renderNode(buf *strings.Builder, n *html.Node, listPrefix string) {
 		buf.WriteString("\n```\n")
 	case "blockquote":
 		inner := collectText(n, listPrefix)
-		inner = strings.TrimSpace(inner)
+		// Blank runs are collapsed here: behind the "> " prefix the final pass no longer sees them.
+		inner = reBlankLines.ReplaceAllString(strings.TrimSpace(inner), "\n\n")
+		// A blank line on both sides: the text above is not on the quote's line, the text below not a lazy continuation of it.
+		buf.WriteString("\n\n")
 		for _, line := range strings.Split(inner, "\n") {
 			buf.WriteString("> ")
 			buf.WriteString(line)
 			buf.WriteString("\n")
 		}
+		buf.WriteString("\n")
 	case "hr":
 		buf.WriteString("\n---\n")
 	case "img":
@@ -270,7 +285,13 @@ func renderNode(buf *strings.Builder, n *html.Node, listPrefix string) {
 		buf.WriteString("<summary>")
 		renderChildren(buf, n, listPrefix)
 		buf.WriteString("</summary>\n")
-	case "div", "span", "html", "head", "body":
+	case "div":
+		// A block like in a browser: on its own line(s), whatever the siblings are.
+		// NOTE(debt): inside inline markup or a heading (b, a, h2) the breaks land within the markers, shown literally then; like a p there. Revisit if real mails show it.
+		endLine(buf)
+		renderChildren(buf, n, listPrefix)
+		endLine(buf)
+	case "span", "html", "head", "body":
 		renderChildren(buf, n, listPrefix)
 	default:
 		renderChildren(buf, n, listPrefix)
@@ -288,6 +309,13 @@ func renderTable(buf *strings.Builder, table *html.Node) {
 
 	buf.WriteString("\n")
 	for i, row := range rows {
+		// Only a table with a header row is a pipe table, whose rows hold on one line: the line breaks of a cell
+		// (br, div, p) become a space. A layout table keeps them, so a reply stays apart from a quote in its cell.
+		if isHeader[0] {
+			for j, cell := range row {
+				row[j] = reHTMLSpace.ReplaceAllString(cell, " ")
+			}
+		}
 		buf.WriteString("| ")
 		buf.WriteString(strings.Join(row, " | "))
 		buf.WriteString(" |\n")
@@ -329,7 +357,8 @@ func collectRows(n *html.Node, rows *[][]string, isHeader *[]bool) {
 func renderListItem(buf *strings.Builder, li *html.Node, childPrefix string) {
 	var tmp strings.Builder
 	renderChildren(&tmp, li, childPrefix)
-	text := strings.TrimRight(tmp.String(), "\n")
+	// Spaces too: a div ending the item leaves a hard break.
+	text := strings.TrimRight(tmp.String(), " \n")
 	buf.WriteString(text)
 	buf.WriteString("\n")
 }

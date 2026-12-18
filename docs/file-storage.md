@@ -131,7 +131,11 @@ the References header as fallback (`parseReplyTarget`): some MUAs drop Reference
 
 MUAs re-attach the quoted notification's inline images, so `dropKnownAttachments`
 fingerprints `(safe filename, size)` against the tension's existing files first —
-otherwise a re-sent image wins the pairing and lands in the wrong comment. Remaining
+otherwise a re-sent image wins the pairing and lands in the wrong comment. The images
+embedded in the sender's signature are dropped earlier, in `decodeInboundEmail`: the
+signature is removed from the message, so `dropSignatureAttachments` drops the
+attachment whose filename matches the `cid:` of such an image, and only on a single
+filename match (never by position, an unmatched one stays a plain paperclip). Remaining
 `cid:` refs resolve in three passes (quoted-back CIDs, filename, document order);
 leftovers become plain paperclips. See `web/handlers/cid.go`.
 

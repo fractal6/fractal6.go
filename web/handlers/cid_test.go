@@ -21,6 +21,7 @@
 package handlers
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -262,6 +263,40 @@ func TestApplyCIDResolutions_codeRegionsUntouched(t *testing.T) {
 	}
 	if !strings.Contains(out, "/file/0xabc") {
 		t.Errorf("rewrite missing: %q", out)
+	}
+}
+
+func TestDropSignatureAttachments(t *testing.T) {
+	cases := []struct {
+		name    string
+		sigCIDs []string
+		atts    []string // filenames
+		want    []string
+	}{
+		{"filename equals token", []string{"logo.png"}, []string{"report.pdf", "logo.png"}, []string{"report.pdf"}},
+		{"filename equals local part", []string{"image001@mua.local"}, []string{"image001", "report.pdf"}, []string{"report.pdf"}},
+		{"filename equals local part and ext", []string{"image001@mua.local"}, []string{"image001.png"}, []string{}},
+		{"one token each", []string{"logo.png@x", "banner@x"}, []string{"banner.jpg", "report.pdf", "logo.png"}, []string{"report.pdf"}},
+		{"no match keeps all", []string{"ii_m1abc"}, []string{"logo.png", "report.pdf"}, []string{"logo.png", "report.pdf"}},
+		{"several matches keep all", []string{"image001@mua.local"}, []string{"image001.png", "image001.jpg"}, []string{"image001.png", "image001.jpg"}},
+		// No positional guess: the only attachment is not taken for the signature image.
+		{"single undesignated attachment kept", []string{"ii_m1abc"}, []string{"report.pdf"}, []string{"report.pdf"}},
+		{"no token", nil, []string{"logo.png"}, []string{"logo.png"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var atts []InboundAttachment
+			for _, name := range c.atts {
+				atts = append(atts, InboundAttachment{Filename: name})
+			}
+			got := []string{}
+			for _, a := range dropSignatureAttachments(c.sigCIDs, atts) {
+				got = append(got, a.Filename)
+			}
+			if !slices.Equal(got, c.want) {
+				t.Errorf("kept = %q, want %q", got, c.want)
+			}
+		})
 	}
 }
 

@@ -138,6 +138,57 @@ func TestHtmlToMarkdown(t *testing.T) {
 			expected: "> quoted text",
 		},
 		{
+			name:     "text around a blockquote is set apart by a blank line",
+			input:    "before<blockquote>quoted<br>text</blockquote>after",
+			expected: "before\n\n> quoted  \n> text\n\nafter",
+		},
+		{
+			name:     "div then blockquote",
+			input:    "<div>a</div><blockquote>q</blockquote>",
+			expected: "a\n\n> q",
+		},
+		{
+			name:     "nested blockquote",
+			input:    "<blockquote><div>a</div><blockquote>b</blockquote><div>c</div></blockquote>",
+			expected: "> a\n> \n> > b\n> \n> c",
+		},
+		{
+			name:     "sibling divs are separate lines",
+			input:    "<div>a</div><div>b</div>",
+			expected: "a  \nb",
+		},
+		{
+			name:     "text then div",
+			input:    "a<div>b</div>c",
+			expected: "a  \nb  \nc",
+		},
+		{
+			name:     "nested divs add no blank line",
+			input:    "<div><div><div>a</div></div></div><div></div><div><div>b<br></div></div>c",
+			expected: "a  \nb  \nc",
+		},
+		{
+			name:     "gmail blank line",
+			input:    "<div>a</div><div><br></div><div>b</div>",
+			expected: "a\n\nb",
+		},
+		{
+			name:     "divs in list items",
+			input:    "<ul><li><div>item 1</div></li><li><div>item 2</div><div>more</div></li></ul>",
+			expected: "- item 1\n- item 2  \nmore",
+		},
+		{
+			name:     "line breaks in a table cell keep the row on one line",
+			input:    "<table><tr><th>h1</th><th>h2</th></tr><tr><td><div>a</div><div>b</div></td><td>c<br>d</td></tr></table>",
+			expected: "| h1 | h2 |\n| --- | --- |\n| a b | c d |",
+		},
+		{
+			// Not a pipe table without a header row: a layout table, whose text is not joined.
+			name:     "table without header row keeps the lines of its cells",
+			input:    "<table><tr><td><div>a</div><div>b</div></td><td>c<br>d</td></tr></table>",
+			expected: "| a  \nb | c  \nd |",
+		},
+		{
 			name:     "horizontal rule",
 			input:    "<p>above</p><hr><p>below</p>",
 			expected: "above\n\n---\n\nbelow",

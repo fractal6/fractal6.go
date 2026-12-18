@@ -36,9 +36,9 @@ func TestPostalBody_AddressHeaders(t *testing.T) {
 		name, author, kind, uid string
 		wantReplyTo, wantRef    string
 	}{
-		{"tension", "Adrien D. (@dtrckd)", "tension", "0xT", "notifications+t0xT@test.example", "<tension/0xT@test.example>"},
-		{"contract", "Adrien D. (@dtrckd)", "contract", "0xC", "notifications+c0xC@test.example", "<contract/0xC@test.example>"},
-		{"no name", "@dtrckd", "tension", "0xT", "notifications+t0xT@test.example", "<tension/0xT@test.example>"},
+		{"tension", "Alice D. (@alice)", "tension", "0xT", "notifications+t0xT@test.example", "<tension/0xT@test.example>"},
+		{"contract", "Alice D. (@alice)", "contract", "0xC", "notifications+c0xC@test.example", "<contract/0xC@test.example>"},
+		{"no name", "@alice", "tension", "0xT", "notifications+t0xT@test.example", "<tension/0xT@test.example>"},
 		{"comma", "Doe, John (@jd)", "tension", "0xT", "notifications+t0xT@test.example", "<tension/0xT@test.example>"},
 		{"double quote", `Jo "the" Doe (@jo)`, "tension", "0xT", "notifications+t0xT@test.example", "<tension/0xT@test.example>"},
 		{"non-ascii", "Zoé Müller (@zoe)", "contract", "0xC", "notifications+c0xC@test.example", "<contract/0xC@test.example>"},

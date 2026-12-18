@@ -144,26 +144,11 @@ func resolveCIDs(refs []cidRef, atts []InboundAttachment, ourDomain string) (pai
 			}
 		}
 		// Case 2: filename-equals.
-		local := ref.token
-		if at := strings.IndexByte(local, '@'); at >= 0 {
-			local = local[:at]
-		}
 		matched := -1
 		for j, att := range atts {
-			if usedAtt[j] {
-				continue
-			}
-			name := att.Filename
-			if name == ref.token || name == local {
+			if !usedAtt[j] && cidNamesFile(ref.token, att.Filename) {
 				matched = j
 				break
-			}
-			if local != "" && strings.HasPrefix(name, local+".") {
-				ext := name[len(local)+1:]
-				if ext != "" && !strings.ContainsAny(ext, "/\\.") {
-					matched = j
-					break
-				}
 			}
 		}
 		if matched >= 0 {
@@ -185,6 +170,45 @@ func resolveCIDs(refs []cidRef, atts []InboundAttachment, ourDomain string) (pai
 		usedAtt[j] = true
 	}
 	return pair, prefilled, orphans
+}
+
+// cidNamesFile: the filename is the whole cid token, its local-part (before
+// '@'), or "<local-part>.<ext>".
+func cidNamesFile(token, filename string) bool {
+	local, _, _ := strings.Cut(token, "@")
+	if filename == token || filename == local {
+		return true
+	}
+	ext, ok := strings.CutPrefix(filename, local+".")
+	return ok && local != "" && ext != "" && !strings.ContainsAny(ext, "/\\.")
+}
+
+// dropSignatureAttachments drops the images of the sender's signature, given
+// by the cid tokens StripEmailHTML found in it: the signature is removed from
+// the message, so its logo would be stored as a plain attachment and make a
+// signature-only reply look non-empty.
+// NOTE(safety): a token drops the one attachment its filename designates and
+// nothing on zero or several matches, with no positional guess: Postal ships
+// no Content-ID and a wrong guess would delete a real attachment.
+func dropSignatureAttachments(sigCIDs []string, atts []InboundAttachment) []InboundAttachment {
+	drop := make(map[int]bool, len(sigCIDs))
+	for _, token := range sigCIDs {
+		named := func(a InboundAttachment) bool { return cidNamesFile(token, a.Filename) }
+		if i := slices.IndexFunc(atts, named); i >= 0 && !slices.ContainsFunc(atts[i+1:], named) {
+			drop[i] = true
+		}
+	}
+	if len(drop) == 0 {
+		return atts
+	}
+
+	kept := make([]InboundAttachment, 0, len(atts)-len(drop))
+	for i, a := range atts {
+		if !drop[i] {
+			kept = append(kept, a)
+		}
+	}
+	return kept
 }
 
 // dropKnownAttachments drops attachments already on the tension: MUAs

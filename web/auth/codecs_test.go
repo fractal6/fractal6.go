@@ -106,7 +106,7 @@ func TestValidateName(t *testing.T) {
 		want  bool
 	}{
 		{"A", true},
-		{"Adrien D.", true},
+		{"Alice D.", true},
 		{"Zoé Müller", true},
 		{"O'Brien", true},
 		{"R&D 50%", true},
@@ -114,15 +114,15 @@ func TestValidateName(t *testing.T) {
 		{strings.Repeat("é", 100), true},
 		{"", false},
 		{strings.Repeat("a", 101), false},
-		{" Adrien", false},
-		{"Adrien ", false},
-		{"Adrien {D", false},
-		{"Adrien }D", false},
-		{`Adrien "D`, false},
-		{`Adrien \D`, false},
-		{"Adrien `D", false},
+		{" Alice", false},
+		{"Alice ", false},
+		{"Alice {D", false},
+		{"Alice }D", false},
+		{`Alice "D`, false},
+		{`Alice \D`, false},
+		{"Alice `D", false},
 		{"Doe, John", false},
-		{"Adrien §D", false},
+		{"Alice §D", false},
 	}
 
 	for _, test := range testcases {
@@ -159,9 +159,9 @@ func TestSanitizeName(t *testing.T) {
 		input string
 		want  string
 	}{
-		{"Adrien D.", "Adrien D."},
+		{"Alice D.", "Alice D."},
 		{"R&D 50%", "R&D 50%"},
-		{"  Adrien\t", "Adrien"},
+		{"  Alice\t", "Alice"},
 		{"{a}\"b\\c`d,e§f", "_a__b_c_d_e_f"},
 		{" Doe, John ", "Doe_ John"},
 		{strings.Repeat("é", 150), strings.Repeat("é", 100)},

@@ -12,6 +12,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -277,7 +278,9 @@ func TestMailingAttachments(t *testing.T) {
 }
 
 // TestNotificationsReply covers inbound reply routing end to end: the Reply-To
-// tag alone (MUAs dropping References), References alone, and neither.
+// tag alone (MUAs dropping References), References alone, and neither. A reply
+// that is only the quoted notification is refused, even when it carries the
+// image of its signature; an automatic one is acknowledged and ignored.
 func TestNotificationsReply(t *testing.T) {
 	key := postalKey(t)
 	org, username := "notif-reply", testutil.TestUser
@@ -295,26 +298,51 @@ func TestNotificationsReply(t *testing.T) {
 
 	// Postal's own Message-ID, the only thread header some MUAs send back.
 	const postalMsgID = "<0ee4b034-b7c6-4a0c-8e28-51b7cf138c4e@rp.postal.fractale.co>"
+	// HTML part holding a signature and a quote only; the image of the signature is attached as sigImage.
+	sigImage := org + "-logo.png"
+	sigOnlyHTML := `<div><br clear="all"></div><div class="gmail_signature">Jane Doe<br><img src="cid:` + sigImage + `@example.com"></div><br>` +
+		`<div class="gmail_quote"><div class="gmail_attr">On Thu, Dec 10, 2026 at 1:55 PM Alice &lt;notifications@example.com&gt; wrote:<br></div>` +
+		`<blockquote class="gmail_quote">What do you think?</blockquote></div>`
+	image := pngBytes()
 	replies := 0
 	for _, tt := range []struct {
 		name       string
 		rcptTo     string
 		references any // nil is sent as JSON null, as Postal does
 		status     int
+		errMsg     string
+		quoteOnly  bool           // the body is nothing but the quoted notification
+		extra      map[string]any // payload fields set over the default ones
+		ignored    bool           // answered 200 without storing anything
 	}{
 		// Samsung Email shape.
-		{"tag, no References", "notifications+t" + tid + "@fractale.co", nil, http.StatusOK},
-		// Reply to a mail sent before the tag existed.
-		{"References only", "notifications@fractale.co", "<tension/" + tid + "@fractale.co> " + postalMsgID, http.StatusOK},
-		{"no target", "notifications@fractale.co", nil, http.StatusBadRequest},
+		{"tag, no References", "notifications+t" + tid + "@fractale.co", nil, http.StatusOK, "", false, nil, false},
+		// Reply to a mail sent before the tag existed; "Auto-Submitted: no" is not an automatic mail.
+		{"References only", "notifications@fractale.co", "<tension/" + tid + "@fractale.co> " + postalMsgID, http.StatusOK, "", false,
+			map[string]any{"auto_submitted": "no"}, false},
+		{"no target", "notifications@fractale.co", nil, http.StatusBadRequest, "Unknown references", false, nil, false},
+		{"quote only", "notifications+t" + tid + "@fractale.co", nil, http.StatusBadRequest, "Empty message", true, nil, false},
+		// The attached image goes with the signature: it must not make the reply count as non-empty.
+		{"signature image only", "notifications+t" + tid + "@fractale.co", nil, http.StatusBadRequest, "Empty message", false,
+			map[string]any{"html_body": sigOnlyHTML, "attachment_quantity": 1, "attachments": []handlers.InboundAttachment{{
+				Filename: sigImage, ContentType: "image/png", Size: len(image), Data: base64.StdEncoding.EncodeToString(image),
+			}}}, false},
+		{"auto-reply", "notifications+t" + tid + "@fractale.co", nil, http.StatusOK, "", false,
+			map[string]any{"auto_submitted": "auto-replied"}, true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			marker := org + ": " + tt.name
-			rr := postSigned(t, key, "/notifications", map[string]any{
+			body := marker
+			if tt.quoteOnly {
+				body = "On Thu, Dec 10, 2026 at 1:55 PM Alice (@alice) <notifications@example.com> wrote:\n\n> " + marker + "\n> —\n> You are receiving this because you are subscribed to this tension.\n"
+			}
+			payload := map[string]any{
 				"mail_from": testutil.TestEmail, "rcpt_to": tt.rcptTo, "subject": "Re: " + org,
-				"in_reply_to": postalMsgID, "references": tt.references,
-				"plain_body": marker, "html_body": nil, "attachment_quantity": 0, "attachments": []any{},
-			})
+				"in_reply_to": postalMsgID, "references": tt.references, "auto_submitted": nil,
+				"plain_body": body, "html_body": nil, "attachment_quantity": 0, "attachments": []any{},
+			}
+			maps.Copy(payload, tt.extra)
+			rr := postSigned(t, key, "/notifications", payload)
 			requireStatus(t, rr, tt.status)
 
 			q := db.QueryMut{Q: `{
@@ -333,9 +361,13 @@ func TestNotificationsReply(t *testing.T) {
 					authors[c.Message] = c.CreatedBy.Username
 				}
 			}
-			if tt.status != http.StatusOK {
-				if !strings.Contains(rr.Body.String(), "Unknown references") || len(authors) != replies {
-					t.Fatalf("expected an unrouted reply and no new comment, got %q and %v", rr.Body.String(), authors)
+			if tt.status != http.StatusOK || tt.ignored {
+				if !strings.Contains(rr.Body.String(), tt.errMsg) || len(authors) != replies {
+					t.Fatalf("expected %q and no new comment, got %q and %v", tt.errMsg, rr.Body.String(), authors)
+				}
+				q := db.QueryMut{Q: `{ all(func: type(File)) @filter(eq(File.filename, "{{.filename}}")) { uid } }`}
+				if files, err := db.Gamma[model.File](q, map[string]string{"filename": sigImage}); err != nil || len(files) != 0 {
+					t.Fatalf("refused reply stored its attachment: %+v, %v", files, err)
 				}
 				return
 			}
